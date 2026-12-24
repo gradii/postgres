@@ -20,8 +20,9 @@ func (r *SchemaGrammar) enumName(blueprint driver.Blueprint, column string) stri
 	return enumConstraintName(r.prefix+table, column)
 }
 func (r *SchemaGrammar) enumCheck(column driver.ColumnDefinition) string {
-	values := make([]string, len(column.GetAllowed()))
-	for i, value := range column.GetAllowed() {
+	allowed := column.GetAllowed()
+	values := make([]string, len(allowed))
+	for i, value := range allowed {
 		values[i] = schema.ColumnDefaultValue(cast.ToString(value))
 	}
 	return r.wrap.Value(column.GetName()) + " in (" + strings.Join(values, ", ") + ")"

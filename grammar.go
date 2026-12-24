@@ -201,7 +201,11 @@ func (r *SchemaGrammar) CompileDropIndex(blueprint driver.Blueprint, command *dr
 
 func (r *SchemaGrammar) CompileDropPrimary(blueprint driver.Blueprint, command *driver.Command) string {
 	tableName := blueprint.GetTableName()
-	index := r.wrap.Column(fmt.Sprintf("%s%s_pkey", r.wrap.GetPrefix(), tableName))
+	table := tableName
+	if _, parsedTable, err := parseSchemaAndTable(tableName, ""); err == nil {
+		table = parsedTable
+	}
+	index := r.wrap.Value(fmt.Sprintf("%s%s_pkey", r.wrap.GetPrefix(), table))
 
 	return fmt.Sprintf("alter table %s drop constraint %s", r.wrap.Table(tableName), index)
 }
@@ -262,7 +266,7 @@ func (r *SchemaGrammar) CompileFullText(blueprint driver.Blueprint, command *dri
 		return fmt.Sprintf("to_tsvector(%s, %s)", r.wrap.Quote(language), r.wrap.Column(column))
 	})
 
-	return fmt.Sprintf("create index %s on %s using gin(%s)", r.wrap.Column(command.Index), r.wrap.Table(blueprint.GetTableName()), strings.Join(columns, " || "))
+	return fmt.Sprintf("create index %s on %s using gin ((%s))", r.wrap.Column(command.Index), r.wrap.Table(blueprint.GetTableName()), strings.Join(columns, " || "))
 }
 
 func (r *SchemaGrammar) CompileIndex(blueprint driver.Blueprint, command *driver.Command) string {
@@ -684,7 +688,7 @@ func (r *SchemaGrammar) TypeDouble(column driver.ColumnDefinition) string {
 }
 
 func (r *SchemaGrammar) TypeEnum(column driver.ColumnDefinition) string {
-	return fmt.Sprintf(`varchar(255) check ("%s" in (%s))`, column.GetName(), strings.Join(r.wrap.Quotes(cast.ToStringSlice(column.GetAllowed())), ", "))
+	return fmt.Sprintf("varchar(255) check (%s)", r.enumCheck(column))
 }
 
 func (r *SchemaGrammar) TypeFloat(column driver.ColumnDefinition) string {

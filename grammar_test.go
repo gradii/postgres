@@ -237,6 +237,11 @@ func (s *GrammarSuite) TestCompileDropPrimary() {
 	mockBlueprint.EXPECT().GetTableName().Return("users").Once()
 
 	s.Equal(`alter table "goravel_users" drop constraint "goravel_users_pkey"`, s.grammar.CompileDropPrimary(mockBlueprint, &contractsdriver.Command{}))
+
+	qualifiedBlueprint := mocksdriver.NewBlueprint(s.T())
+	qualifiedBlueprint.EXPECT().GetTableName().Return("public.users").Once()
+
+	s.Equal(`alter table "public"."goravel_users" drop constraint "goravel_users_pkey"`, s.grammar.CompileDropPrimary(qualifiedBlueprint, &contractsdriver.Command{}))
 }
 
 func (s *GrammarSuite) TestCompileForeign() {
@@ -290,7 +295,7 @@ func (s *GrammarSuite) TestCompileFullText() {
 	mockBlueprint := mocksdriver.NewBlueprint(s.T())
 	mockBlueprint.EXPECT().GetTableName().Return("users").Once()
 
-	s.Equal(`create index "users_email_fulltext" on "goravel_users" using gin(to_tsvector('english', "id") || to_tsvector('english', "email"))`, s.grammar.CompileFullText(mockBlueprint, &contractsdriver.Command{
+	s.Equal(`create index "users_email_fulltext" on "goravel_users" using gin ((to_tsvector('english', "id") || to_tsvector('english', "email")))`, s.grammar.CompileFullText(mockBlueprint, &contractsdriver.Command{
 		Index:   "users_email_fulltext",
 		Columns: []string{"id", "email"},
 	}))
