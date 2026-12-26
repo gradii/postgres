@@ -6,7 +6,7 @@ toolchain go1.27.3
 
 require (
 	github.com/Masterminds/squirrel v1.5.4
-	github.com/gradii/framework v1.21.0-beta.1
+	github.com/gradii/framework v1.21.0-beta.2
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/spf13/cast v1.10.0
 	github.com/stretchr/testify v1.12.1
