@@ -82,3 +82,50 @@ func TestSchemaSearchPathAndOperations(t *testing.T) {
 	require.True(t, g.SchemaOperationPolicy(driver.SchemaOperation{Kind: "dropAllTables"}).Transactional)
 	require.False(t, g.SchemaOperationPolicy(driver.SchemaOperation{Kind: "createDatabase"}).Transactional)
 }
+
+func TestSchemaIdentityChangeStartingValuesDateYearAndMetadataNamespace(t *testing.T) {
+	g := NewSchemaGrammar("app_")
+	createBp := schema.NewBlueprint(nil, "app_", "public.very_long_table_name_for_serial_sequence_lookup")
+	createBp.Create()
+	createBp.BigIncrements("id").StartingValue(500)
+	createBp.Date("event_date").UseCurrent()
+	createBp.Year("event_year").UseCurrent()
+	statements, err := createBp.CompileStatements(g)
+	require.NoError(t, err)
+	require.Equal(t, []driver.SchemaStatement{
+		{SQL: `create table "public"."app_very_long_table_name_for_serial_sequence_lookup" ("id" bigserial not null primary key, "event_date" date not null default CURRENT_DATE, "event_year" integer not null default EXTRACT(YEAR FROM CURRENT_DATE))`},
+		{SQL: `select setval(pg_get_serial_sequence('"public"."app_very_long_table_name_for_serial_sequence_lookup"', 'id'), 500, false)`},
+	}, statements)
+
+	alterBp := schema.NewBlueprint(nil, "", "users")
+	alterBp.Increments("id").GeneratedAs("start with 10").Always().Change()
+	alterBp.BigInteger("plain_id").Change()
+	alterBp.Increments("serial_id").Change()
+	alterBp.Date("d").UseCurrent().Change()
+	alterBp.Year("y").UseCurrent().Change()
+	statements, err = alterBp.CompileStatements(NewSchemaGrammar(""))
+	require.NoError(t, err)
+	require.Equal(t, `alter table "users" alter column "id" type integer, alter column "id" set not null, alter column "id" drop identity if exists, alter column "id" add generated always as identity (start with 10)`, statements[0].SQL)
+	require.Equal(t, `alter table "users" alter column "plain_id" type bigint, alter column "plain_id" set not null, alter column "plain_id" drop default, alter column "plain_id" drop identity if exists`, statements[1].SQL)
+	require.Equal(t, `alter table "users" alter column "serial_id" type integer, alter column "serial_id" set not null`, statements[2].SQL)
+	require.Contains(t, statements[3].SQL, `alter column "d" set default CURRENT_DATE`)
+	require.Contains(t, statements[4].SQL, `alter column "y" set default EXTRACT(YEAR FROM CURRENT_DATE)`)
+
+	metaGrammar := NewSchemaGrammar("")
+	metaGrammar.SetVersionResolver(func() (string, error) { return "16.0", nil })
+	for _, test := range []struct {
+		raw, want string
+	}{
+		{`"tenant"`, "tenant"},
+		{"$user", ""},
+		{`"$user"`, ""},
+		{`"$user", public`, ""},
+		{"app,public", ""},
+	} {
+		for _, kind := range []string{"hasTable", "columns", "indexes", "foreignKeys"} {
+			stmt, err := metaGrammar.CompileSchemaMetadata(driver.SchemaMetadataQuery{Kind: kind, Schema: test.raw, Table: "items"})
+			require.NoError(t, err)
+			require.Equal(t, []any{"items", test.want}, stmt.Bindings)
+		}
+	}
+}

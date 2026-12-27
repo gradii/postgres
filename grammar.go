@@ -615,7 +615,7 @@ func (r *SchemaGrammar) ModifyGeneratedAs(_ driver.Blueprint, column driver.Colu
 }
 
 func (r *SchemaGrammar) ModifyGeneratedAsForChange(_ driver.Blueprint, column driver.ColumnDefinition) string {
-	if column.IsChange() && column.IsSetGeneratedAs() && !column.GetAutoIncrement() {
+	if column.IsChange() && (!column.GetAutoIncrement() || column.IsSetGeneratedAs()) {
 		return " drop identity if exists"
 	}
 
@@ -668,6 +668,10 @@ func (r *SchemaGrammar) TypeChar(column driver.ColumnDefinition) string {
 }
 
 func (r *SchemaGrammar) TypeDate(column driver.ColumnDefinition) string {
+	if column.GetUseCurrent() {
+		column.Default(schema.Expression("CURRENT_DATE"))
+	}
+
 	return "date"
 }
 
@@ -783,6 +787,14 @@ func (r *SchemaGrammar) TypeTinyText(column driver.ColumnDefinition) string {
 
 func (r *SchemaGrammar) TypeUuid(column driver.ColumnDefinition) string {
 	return "uuid"
+}
+
+func (r *SchemaGrammar) TypeYear(column driver.ColumnDefinition) string {
+	if column.GetUseCurrent() {
+		column.Default(schema.Expression("EXTRACT(YEAR FROM CURRENT_DATE)"))
+	}
+
+	return r.TypeInteger(column)
 }
 
 func (r *SchemaGrammar) getColumns(blueprint driver.Blueprint) []string {

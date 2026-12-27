@@ -54,6 +54,7 @@ func (r *SchemaGrammar) CompileSchemaBlueprint(blueprint driver.Blueprint, catal
 	if err != nil {
 		return nil, true, err
 	}
+	namespace = normalizeSchemaNamespace(namespace)
 	// Replacements belong to this compilation; the shared grammar and the
 	// ordering of unrelated blueprint commands remain untouched.
 	planned := *r

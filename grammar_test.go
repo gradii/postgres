@@ -53,21 +53,21 @@ func (s *GrammarSuite) TestCompileChange() {
 	mockColumn := mocksdriver.NewColumnDefinition(s.T())
 
 	mockBlueprint.EXPECT().GetTableName().Return("users").Once()
-	mockColumn.EXPECT().GetName().Return("name").Times(3)
+	mockColumn.EXPECT().GetName().Return("name").Times(4)
 	mockColumn.EXPECT().GetType().Return("string").Once()
 	mockColumn.EXPECT().GetDefault().Return("goravel").Twice()
 	mockColumn.EXPECT().GetNullable().Return(false).Once()
 	mockColumn.EXPECT().GetLength().Return(1).Once()
 	mockColumn.EXPECT().IsChange().Return(true).Times(4)
-	mockColumn.EXPECT().IsSetGeneratedAs().Return(false).Times(3)
-	mockColumn.EXPECT().GetAutoIncrement().Return(false).Once()
+	mockColumn.EXPECT().IsSetGeneratedAs().Return(false).Twice()
+	mockColumn.EXPECT().GetAutoIncrement().Return(false).Twice()
 
 	sql := s.grammar.CompileChange(mockBlueprint, &contractsdriver.Command{
 		Column: mockColumn,
 	})
 
 	s.Equal([]string{
-		`alter table "goravel_users" alter column "name" type varchar(1), alter column "name" set default 'goravel', alter column "name" set not null`,
+		`alter table "goravel_users" alter column "name" type varchar(1), alter column "name" set default 'goravel', alter column "name" set not null, alter column "name" drop identity if exists`,
 	}, sql)
 }
 
@@ -851,11 +851,40 @@ func (s *GrammarSuite) TestModifyGeneratedAs() {
 			setup: func() {
 				mockColumn.EXPECT().IsChange().Return(true).Twice()
 				mockColumn.EXPECT().GetAutoIncrement().Return(false).Once()
-				mockColumn.EXPECT().IsSetGeneratedAs().Return(true).Twice()
+				mockColumn.EXPECT().IsSetGeneratedAs().Return(true).Once()
 				mockColumn.EXPECT().IsAlways().Return(true).Once()
 				mockColumn.EXPECT().GetGeneratedAs().Return("START WITH 1000 INCREMENT BY 5").Once()
 			},
 			expectSql: []string{" drop identity if exists", " add generated always as identity (START WITH 1000 INCREMENT BY 5)"},
+		},
+		{
+			name: "replace identity on autoIncrement column for change",
+			setup: func() {
+				mockColumn.EXPECT().IsChange().Return(true).Twice()
+				mockColumn.EXPECT().GetAutoIncrement().Return(true).Once()
+				mockColumn.EXPECT().IsSetGeneratedAs().Return(true).Twice()
+				mockColumn.EXPECT().IsAlways().Return(true).Once()
+				mockColumn.EXPECT().GetGeneratedAs().Return("START WITH 10").Once()
+			},
+			expectSql: []string{" drop identity if exists", " add generated always as identity (START WITH 10)"},
+		},
+		{
+			name: "drop identity without generatedAs for change",
+			setup: func() {
+				mockColumn.EXPECT().IsChange().Return(true).Once()
+				mockColumn.EXPECT().GetAutoIncrement().Return(false).Once()
+				mockColumn.EXPECT().IsSetGeneratedAs().Return(false).Once()
+			},
+			expectSql: []string{" drop identity if exists"},
+		},
+		{
+			name: "keep serial autoIncrement without generatedAs for change",
+			setup: func() {
+				mockColumn.EXPECT().IsChange().Return(true).Once()
+				mockColumn.EXPECT().GetAutoIncrement().Return(true).Once()
+				mockColumn.EXPECT().IsSetGeneratedAs().Return(false).Twice()
+			},
+			expectSql: nil,
 		},
 	}
 

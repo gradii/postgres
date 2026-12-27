@@ -424,9 +424,15 @@ func (g *QueryGrammar) WhereFullText(b core.Query, where core.Where) string {
 		language = "english"
 	}
 
+	isVector := optionBool(where.Options, "vector")
+
 	columns := make([]string, 0, len(where.Columns))
 	for _, column := range where.Columns {
-		columns = append(columns, "to_tsvector('"+language+"', "+g.Wrap(column)+")")
+		if isVector {
+			columns = append(columns, g.Wrap(column))
+		} else {
+			columns = append(columns, "to_tsvector('"+language+"', "+g.Wrap(column)+")")
+		}
 	}
 
 	mode := "plainto_tsquery"
@@ -666,7 +672,7 @@ func (g *QueryGrammar) SubstituteBindingsIntoRawSQL(sql string, bindings []any) 
 	return result
 }
 
-// optionValue reads a fulltext option. Go carries options as key or key:value strings.
+// optionValue reads a fulltext option. Go carries options as key, key:value, or key=value strings.
 func optionValue(options []string, key string, fallback string) string {
 	for _, option := range options {
 		if option == key {
@@ -675,9 +681,21 @@ func optionValue(options []string, key string, fallback string) string {
 		if strings.HasPrefix(option, key+":") {
 			return strings.TrimPrefix(option, key+":")
 		}
+		if strings.HasPrefix(option, key+"=") {
+			return strings.TrimPrefix(option, key+"=")
+		}
 	}
 
 	return fallback
+}
+
+func optionBool(options []string, key string) bool {
+	switch strings.ToLower(optionValue(options, key, "")) {
+	case key, "true", "1":
+		return true
+	default:
+		return false
+	}
 }
 
 // containsString reports whether a slice contains a value.

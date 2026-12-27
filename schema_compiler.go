@@ -48,6 +48,9 @@ func (r *SchemaGrammar) schemaColumnType(column driver.ColumnDefinition) (string
 	case "binary":
 		return "bytea", nil
 	case "year":
+		if column.GetUseCurrent() {
+			column.Default(schema.Expression("EXTRACT(YEAR FROM CURRENT_DATE)"))
+		}
 		return "integer", nil
 	case "ipAddress":
 		return "inet", nil
@@ -205,20 +208,19 @@ func (r *SchemaGrammar) CompileSchemaCommand(blueprint driver.Blueprint, command
 }
 func (r *SchemaGrammar) CompileSchemaStartingValues(blueprint driver.Blueprint) ([]driver.SchemaStatement, error) {
 	var result []driver.SchemaStatement
-	namespace, table, err := parseSchemaAndTable(blueprint.GetTableName(), "")
-	if err != nil {
-		return nil, err
-	}
+	table := schema.ColumnDefaultValue(r.wrap.Table(blueprint.GetTableName()))
 	for _, column := range blueprint.GetAddedColumns() {
 		value := describeColumn(column).StartingValue
 		if value == nil || !column.GetAutoIncrement() || *value == 0 {
 			continue
 		}
-		sequence := r.prefix + table + "_" + column.GetName() + "_seq"
-		if namespace != "" {
-			sequence = namespace + "." + sequence
-		}
-		result = append(result, driver.SchemaStatement{SQL: "alter sequence " + schema.NewWrap("").Table(sequence) + " restart with " + strconv.FormatUint(*value, 10)})
+		result = append(result, driver.SchemaStatement{
+			SQL: fmt.Sprintf("select setval(pg_get_serial_sequence(%s, %s), %s, false)",
+				table,
+				schema.ColumnDefaultValue(column.GetName()),
+				strconv.FormatUint(*value, 10),
+			),
+		})
 	}
 	return result, nil
 }

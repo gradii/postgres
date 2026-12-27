@@ -22,6 +22,24 @@ func TestQueryGrammarPostgresSQL(t *testing.T) {
 		{"case insensitive like", func(b *querybuilder.Builder) *querybuilder.Builder {
 			return b.WhereLike("name", "a%", false, core.BooleanAnd, false)
 		}, `select * from "pre_users" where "name"::text ilike ?`, []any{"a%"}},
+		{"fulltext default to_tsvector", func(b *querybuilder.Builder) *querybuilder.Builder {
+			return b.WhereFullText([]string{"body"}, "laravel", nil, core.BooleanAnd)
+		}, `select * from "pre_users" where (to_tsvector('english', "body")) @@ plainto_tsquery('english', ?)`, []any{"laravel"}},
+		{"fulltext vector flag bare", func(b *querybuilder.Builder) *querybuilder.Builder {
+			return b.WhereFullText([]string{"search"}, "laravel", []string{"vector"}, core.BooleanAnd)
+		}, `select * from "pre_users" where ("search") @@ plainto_tsquery('english', ?)`, []any{"laravel"}},
+		{"fulltext vector:true multi-column websearch", func(b *querybuilder.Builder) *querybuilder.Builder {
+			return b.WhereFullText([]string{"search_a", "search_b"}, "laravel", []string{"vector:true", "language:spanish", "mode:websearch"}, core.BooleanAnd)
+		}, `select * from "pre_users" where ("search_a" || "search_b") @@ websearch_to_tsquery('spanish', ?)`, []any{"laravel"}},
+		{"fulltext vector=true", func(b *querybuilder.Builder) *querybuilder.Builder {
+			return b.WhereFullText([]string{"search"}, "laravel", []string{"vector=true"}, core.BooleanAnd)
+		}, `select * from "pre_users" where ("search") @@ plainto_tsquery('english', ?)`, []any{"laravel"}},
+		{"fulltext vector:1", func(b *querybuilder.Builder) *querybuilder.Builder {
+			return b.WhereFullText([]string{"search"}, "laravel", []string{"vector:1"}, core.BooleanAnd)
+		}, `select * from "pre_users" where ("search") @@ plainto_tsquery('english', ?)`, []any{"laravel"}},
+		{"fulltext vector:false keeps to_tsvector", func(b *querybuilder.Builder) *querybuilder.Builder {
+			return b.WhereFullText([]string{"search"}, "laravel", []string{"vector:false"}, core.BooleanAnd)
+		}, `select * from "pre_users" where (to_tsvector('english', "search")) @@ plainto_tsquery('english', ?)`, []any{"laravel"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			b := test.build(querybuilder.NewBuilder(NewQueryGrammar("pre_")).From("users", ""))

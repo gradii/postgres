@@ -10,8 +10,10 @@ import (
 )
 
 type enumTestCatalog struct {
-	rows []map[string]any
-	err  error
+	rows      []map[string]any
+	err       error
+	namespace string
+	statement *driver.SchemaStatement
 }
 
 func TestEmptyEnumValuesAreRejectedBeforeDDL(t *testing.T) {
@@ -23,11 +25,19 @@ func TestEmptyEnumValuesAreRejectedBeforeDDL(t *testing.T) {
 	require.Empty(t, statements)
 }
 
-func (c enumTestCatalog) Select(driver.SchemaStatement) ([]map[string]any, error) {
+func (c enumTestCatalog) Select(statement driver.SchemaStatement) ([]map[string]any, error) {
+	if c.statement != nil {
+		*c.statement = statement
+	}
 	return c.rows, c.err
 }
 func (c enumTestCatalog) Columns(string) ([]driver.ColumnMetadata, error) { return nil, nil }
-func (c enumTestCatalog) ResolveTable(string) (string, string, error)     { return "tenant", "items", nil }
+func (c enumTestCatalog) ResolveTable(string) (string, string, error) {
+	if c.namespace != "" {
+		return c.namespace, "items", nil
+	}
+	return "tenant", "items", nil
+}
 
 func TestEnumMembershipRecognition(t *testing.T) {
 	for _, test := range []struct {
@@ -112,4 +122,31 @@ func TestGeneratedExpressionRemovalPrecedesDefault(t *testing.T) {
 	b.Integer("n").StoredAs(nil).Change()
 	_, err := b.CompileStatements(g)
 	require.ErrorIs(t, err, errors.SchemaFeatureNotSupported)
+}
+
+func TestEnumChangeNormalizesNamespaceBinding(t *testing.T) {
+	for _, test := range []struct {
+		raw, want string
+	}{
+		{`"tenant"`, "tenant"},
+		{"$user", ""},
+		{`"$user"`, ""},
+		{`"$user", public`, ""},
+		{"app, public", ""},
+	} {
+		t.Run(test.raw, func(t *testing.T) {
+			var captured driver.SchemaStatement
+			g := NewSchemaGrammar("")
+			b := schema.NewBlueprint(nil, "", "items")
+			b.Enum("state", []any{"a", "b"}).Change()
+			_, handled, err := g.CompileSchemaBlueprint(b, enumTestCatalog{
+				namespace: test.raw,
+				statement: &captured,
+				rows:      []map[string]any{{"name": "items_state_check", "definition": "state in ('a')", "single_column": true}},
+			})
+			require.True(t, handled)
+			require.NoError(t, err)
+			require.Equal(t, []any{"items", test.want, "state"}, captured.Bindings)
+		})
+	}
 }

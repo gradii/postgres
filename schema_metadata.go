@@ -32,11 +32,19 @@ func (r *SchemaGrammar) ResolveCurrentSchemas(_ driver.SchemaConnectionInfo, cat
 	}
 	return names, nil
 }
-func (r *SchemaGrammar) CompileSchemaMetadata(query driver.SchemaMetadataQuery) (driver.SchemaStatement, error) {
-	namespace := query.Schema
+func normalizeSchemaNamespace(namespace string) string {
 	if strings.Contains(namespace, ",") {
-		namespace = ""
+		return ""
 	}
+	namespace = strings.Trim(namespace, `"`)
+	if namespace == "$user" {
+		return ""
+	}
+	return namespace
+}
+
+func (r *SchemaGrammar) CompileSchemaMetadata(query driver.SchemaMetadataQuery) (driver.SchemaStatement, error) {
+	namespace := normalizeSchemaNamespace(query.Schema)
 	var sql string
 	var bindings []any
 	switch query.Kind {
