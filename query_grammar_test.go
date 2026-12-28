@@ -1,10 +1,12 @@
 package postgres
 
 import (
+	contractsdriver "github.com/gradii/framework/contracts/database/driver"
 	contractsquery "github.com/gradii/framework/contracts/database/query"
 	querybuilder "github.com/gradii/framework/database/query"
 	"github.com/gradii/framework/database/query/core"
 	"github.com/stretchr/testify/require"
+	"sync"
 	"testing"
 )
 
@@ -75,4 +77,59 @@ func TestPostgresLiteralEscaping(t *testing.T) {
 func TestPostgresRawSQLRestoresJSONOperators(t *testing.T) {
 	require.Equal(t, `select * from "users" where "roles" ? 'admin'`,
 		NewQueryGrammar("").SubstituteBindingsIntoRawSQL(`select * from "users" where "roles" ?? ?`, []any{"admin"}))
+}
+
+func TestPostgresCompileTruncateAndWithCascadeOnTruncate(t *testing.T) {
+	base := NewQueryGrammar("pre_")
+	base.SetEscaper(func(value any, _ bool) string { return "'escaped'" })
+
+	defaultBuilder := querybuilder.NewBuilder(base).From("users", "")
+	require.Equal(t, []core.Statement{{SQL: `truncate "pre_users" restart identity cascade`}}, base.CompileTruncate(defaultBuilder))
+
+	noCascade := base.WithCascadeOnTruncate(false)
+	require.Equal(t, []core.Statement{{SQL: `truncate "pre_users" restart identity`}}, noCascade.CompileTruncate(defaultBuilder))
+	// Original grammar must remain unmutated.
+	require.Equal(t, []core.Statement{{SQL: `truncate "pre_users" restart identity cascade`}}, base.CompileTruncate(defaultBuilder))
+
+	reEnabled := noCascade.WithCascadeOnTruncate(true)
+	require.Equal(t, []core.Statement{{SQL: `truncate "pre_users" restart identity cascade`}}, reEnabled.CompileTruncate(defaultBuilder))
+	require.Equal(t, []core.Statement{{SQL: `truncate "pre_users" restart identity`}}, noCascade.CompileTruncate(defaultBuilder))
+
+	// Cloned grammar preserves prefix, escaper, and Postgres dialect dispatch.
+	require.Equal(t, `"payload"->>'key'`, noCascade.Wrap("payload->key"))
+	require.Equal(t, `select 'escaped'`, noCascade.SubstituteBindingsIntoRawSQL("select ?", []any{"x"}))
+
+	// Connection config truncate_cascade=false vs default true through Postgres.Dialect().NewQueryGrammar.
+	drvDefault := NewPostgres(configValues{values: map[string]any{}}, nil, nil, "pg")
+	gDefault := drvDefault.Dialect().NewQueryGrammar(contractsdriver.GrammarOptions{Prefix: "p_"})
+	qDefault := querybuilder.NewBuilder(gDefault).From("items", "")
+	require.Equal(t, []core.Statement{{SQL: `truncate "p_items" restart identity cascade`}}, gDefault.CompileTruncate(qDefault))
+
+	drvNoCascade := NewPostgres(configValues{values: map[string]any{
+		"database.connections.pg.truncate_cascade": false,
+	}}, nil, nil, "pg")
+	gNoCascade := drvNoCascade.Dialect().NewQueryGrammar(contractsdriver.GrammarOptions{Prefix: "p_"})
+	qNoCascade := querybuilder.NewBuilder(gNoCascade).From("items", "")
+	require.Equal(t, []core.Statement{{SQL: `truncate "p_items" restart identity`}}, gNoCascade.CompileTruncate(qNoCascade))
+
+	// Concurrent derivation and compilation under -race.
+	var wg sync.WaitGroup
+	for worker := 0; worker < 8; worker++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 50; i++ {
+				cascade := (id+i)%2 == 0
+				derived := base.WithCascadeOnTruncate(cascade)
+				q := querybuilder.NewBuilder(derived).From("users", "")
+				got := derived.CompileTruncate(q)
+				if cascade {
+					require.Equal(t, []core.Statement{{SQL: `truncate "pre_users" restart identity cascade`}}, got)
+				} else {
+					require.Equal(t, []core.Statement{{SQL: `truncate "pre_users" restart identity`}}, got)
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
 }

@@ -42,6 +42,15 @@ func (c configValues) GetInt(path string, fallback ...int) int {
 	}
 	return 0
 }
+func (c configValues) GetBool(path string, fallback ...bool) bool {
+	if value, ok := c.values[path].(bool); ok {
+		return value
+	}
+	if len(fallback) > 0 {
+		return fallback[0]
+	}
+	return false
+}
 func TestConfigInheritance(t *testing.T) {
 	config := NewConfig(configValues{values: map[string]any{
 		"database.connections.primary.host": "writer", "database.connections.primary.port": 5433,

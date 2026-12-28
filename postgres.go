@@ -29,7 +29,12 @@ func NewPostgres(config config.Config, _ log.Log, _ process.Process, connection 
 func (r *Postgres) Docker() (docker.DatabaseDriver, error) {
 	return nil, postgreserrors.DockerNotSupported
 }
-func (r *Postgres) Dialect() driver.Dialect { return NewDialect() }
+func (r *Postgres) Dialect() driver.Dialect {
+	if r == nil {
+		return NewDialect()
+	}
+	return &Dialect{config: r.config}
+}
 func (r *Postgres) SetServerVersion(resolver func() (string, error)) {
 	r.mu.Lock()
 	r.version = resolver

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/gradii/framework/database/query/core"
 	"github.com/gradii/framework/database/query/grammars"
@@ -20,6 +19,7 @@ var (
 // whose SQL differs from the base are declared here.
 type QueryGrammar struct {
 	*grammars.BaseGrammar
+	withoutCascade bool
 }
 
 // NewQueryGrammar creates the Postgres grammar.
@@ -170,25 +170,31 @@ func (g *QueryGrammar) CompileUpsert(b core.Query, values []map[string]any, uniq
 	return sql + strings.Join(parts, ", ")
 }
 
-// postgresTruncateWithoutCascade mirrors PostgresGrammar::$cascadeTruncate, inverted. Laravel's flag
-// is a static property, so it is a package-level toggle here rather than a grammar field: one value
-// governs every QueryGrammar in the process, exactly as the static does. Unlike PHP, Go compiles
-// statements on many goroutines at once, so the flag is atomic to keep a concurrent toggle from being
-// a data race. It stores "cascade disabled" so that its zero value is Laravel's default (cascade on).
-var postgresTruncateWithoutCascade atomic.Bool
-
-// CascadeOnTruncate mirrors PostgresGrammar::cascadeOnTruncate(): it turns the "cascade" keyword a
-// truncate statement appends on or off. The default is on, matching Laravel. The flag is process-wide,
-// so a caller that flips it should restore the previous value.
-func CascadeOnTruncate(value bool) {
-	postgresTruncateWithoutCascade.Store(!value)
+// WithCascadeOnTruncate returns a copy of QueryGrammar configured to include or omit
+// the CASCADE keyword in compiled TRUNCATE statements, without mutating shared grammar state.
+func (g *QueryGrammar) WithCascadeOnTruncate(cascade bool) *QueryGrammar {
+	if g == nil {
+		return NewQueryGrammar("").WithCascadeOnTruncate(cascade)
+	}
+	var baseClone grammars.BaseGrammar
+	if g.BaseGrammar != nil {
+		baseClone = *g.BaseGrammar
+	} else {
+		baseClone = *grammars.NewBaseGrammar("")
+	}
+	clone := QueryGrammar{
+		BaseGrammar:    &baseClone,
+		withoutCascade: !cascade,
+	}
+	clone.Attach(&clone)
+	return &clone
 }
 
 // CompileTruncate mirrors PostgresGrammar::compileTruncate(): restart identity, then the cascade
-// keyword unless CascadeOnTruncate(false) disabled it.
+// keyword unless WithCascadeOnTruncate(false) disabled it.
 func (g *QueryGrammar) CompileTruncate(b core.Query) []core.Statement {
 	sql := "truncate " + g.WrapTable(b.State().From) + " restart identity"
-	if !postgresTruncateWithoutCascade.Load() {
+	if g == nil || !g.withoutCascade {
 		sql += " cascade"
 	}
 
